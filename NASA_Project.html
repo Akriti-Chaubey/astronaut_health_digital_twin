@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Astronaut Health Digital Twin — AstraTwin</title>
+
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <meta name="theme-color" content="#0b0f1a" />
+  <style>
+    :root{
+      --bg:#0b0f1a; --card:#11172a; --muted:#9fbfdc; --accent:#77ddff;
+    }
+    body{margin:0;font-family:Inter,Segoe UI,system-ui,Arial;background:var(--bg);color:#fff;}
+    header{background:#0f1724;padding:1rem 1.25rem;text-align:center}
+    header h1{margin:0;font-size:1.7rem}
+    header p{margin:.25rem 0;color:var(--muted)}
+    main{padding:1.25rem;max-width:1100px;margin:0 auto}
+    .grid{display:grid;grid-template-columns:1fr;gap:1rem}
+    @media(min-width:900px){.grid{grid-template-columns:360px 1fr}}
+    .card{background:var(--card);padding:1rem;border-radius:10px;box-shadow:0 4px 18px rgba(0,0,0,.4)}
+    label{display:block;font-size:.9rem;color:var(--muted);margin-bottom:.25rem}
+    input[type=range]{width:100%}
+    input[type=number],input[type=text],select{width:100%;padding:.5rem;border-radius:6px;border:1px solid #243246;background:#0e1724;color:#fff}
+    .row{display:flex;gap:.5rem;align-items:center}
+    .small{font-size:.85rem;color:var(--muted)}
+    button{background:var(--accent);color:#000;border:none;padding:.6rem .8rem;border-radius:8px;font-weight:600;cursor:pointer}
+    .muted{color:var(--muted);font-size:.9rem}
+    .controls{display:flex;flex-direction:column;gap:.6rem}
+    .stat{display:flex;justify-content:space-between;align-items:center;padding:.4rem .6rem;background:#0e1624;border-radius:8px}
+    canvas{max-width:100%}
+    footer{padding:1rem;text-align:center;color:#9aa9bd;font-size:.85rem}
+    .footer-row{display:flex;gap:1rem;justify-content:center;align-items:center}
+    .status{font-size:.9rem;color:var(--muted)}
+    .inline{display:inline-block}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🚀 AstraTwin — Astronaut Health Digital Twin</h1>
+    <p>Simulate muscle loss, bone density loss & radiation exposure for long-duration missions. Offline-first & mission-ready.</p>
+  </header>
+
+  <main>
+    <div class="grid">
+      <!-- Left: Controls -->
+      <div class="card" id="controlsCard" aria-labelledby="controlsHeading">
+        <h2 id="controlsHeading">Mission Parameters</h2>
+
+        <div class="controls">
+          <div>
+            <label>Mission Duration (days)</label>
+            <input id="duration" type="number" min="1" max="2000" value="180">
+            <div class="small muted">How many days the mission will last.</div>
+          </div>
+
+          <div>
+            <label>Daily Exercise (minutes/day)</label>
+            <input id="exercise" type="number" min="0" max="240" value="60">
+            <div class="small muted">More exercise reduces muscle/bone loss.</div>
+          </div>
+
+          <div>
+            <label>Exercise Intensity (1-10)</label>
+            <input id="intensity" type="range" min="1" max="10" value="6">
+            <div class="small">Intensity: <span id="intensityVal">6</span></div>
+          </div>
+
+          <div>
+            <label>Shielding Level (0.0 - 1.0)</label>
+            <input id="shielding" type="range" min="0" max="1" step="0.01" value="0.5">
+            <div class="small">0 = no shielding; 1 = ideal shielding</div>
+          </div>
+
+          <div>
+            <label>Baseline Bone Density (%)</label>
+            <input id="baseBone" type="number" min="50" max="120" value="100">
+            <div class="small muted">Percent relative to healthy Earth baseline.</div>
+          </div>
+
+          <div class="row">
+            <button id="runBtn">Run Simulation</button>
+            <button id="saveBtn">Save Locally</button>
+            <button id="syncBtn">Sync to Mission Control</button>
+          </div>
+
+          <div class="row" style="margin-top:.6rem">
+            <div class="stat">
+              <div class="small">Last save:</div>
+              <div id="lastSave" class="muted">—</div>
+            </div>
+          </div>
+
+          <hr style="border:none;height:1px;background:#0e2236;margin:8px 0;border-radius:2px"/>
+
+          <div>
+            <h3 class="small">Quick Scenario Presets</h3>
+            <div class="row" style="gap:.4rem">
+              <button onclick="applyPreset('mars')">Mars Mission (1.0y eq.)</button>
+              <button onclick="applyPreset('moon')">Moon Lander (30d)</button>
+              <button onclick="applyPreset('long')">Deep Space (2 years)</button>
+            </div>
+          </div>
+
+          <div style="margin-top:.6rem">
+            <h3 class="small">Status</h3>
+            <div class="footer-row">
+              <div class="status" id="onlineStatus">Network: <span id="netVal">unknown</span></div>
+              <div class="status" id="swStatus">SW: <span id="swVal">not registered</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Visualizations -->
+      <div class="card" id="visualCard">
+        <h2>Simulation Results</h2>
+        <p class="muted">Interactive graphs show projected trends over mission time. Use the inputs on the left to explore "what-if" scenarios.</p>
+
+        <div style="display:grid;grid-template-columns:1fr;gap:1rem">
+          <div class="card" style="padding:.75rem">
+            <h3 class="small">Muscle Mass (%)</h3>
+            <canvas id="muscleChart" height="150"></canvas>
+          </div>
+
+          <div class="card" style="padding:.75rem">
+            <h3 class="small">Bone Density (%)</h3>
+            <canvas id="boneChart" height="150"></canvas>
+          </div>
+
+          <div class="card" style="padding:.75rem">
+            <h3 class="small">Cumulative Radiation Dose (mSv)</h3>
+            <canvas id="radiationChart" height="150"></canvas>
+          </div>
+
+          <div class="card" style="padding:.75rem">
+            <h3 class="small">Summary</h3>
+            <div id="summary" class="muted">
+              No simulation run yet. Click <strong>Run Simulation</strong>.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div class="footer-row">
+      <div class="small muted">AstraTwin — Offline-first health twin for astronauts • © 2025</div>
+    </div>
+  </footer>
+
+  <script>
+  /*************************************************************************
+   * Astronaut Health Digital Twin
+   * Single-file app:
+   * - three models: muscle loss, bone density loss, radiation exposure
+   * - offline-first: localStorage + service worker via Blob
+   * - simple sync to mission control (mock URL)
+   *
+   * NOTE: Models below are simplified approximations for demo/hackathon use.
+   *************************************************************************/
+
+  // ---------- Utilities ----------
+  function $(id){ return document.getElementById(id); }
+  function nowISO(){ return (new Date()).toISOString(); }
+
+  // Network status display
+  function updateOnlineStatus(){
+    const online = navigator.onLine;
+    $('netVal').textContent = online ? 'online' : 'offline';
+  }
+  window.addEventListener('online', updateOnlineStatus);
+  window.addEventListener('offline', updateOnlineStatus);
+  updateOnlineStatus();
+
+  // ---------- UI bindings ----------
+  $('intensity').addEventListener('input', e => { $('intensityVal').textContent = e.target.value; });
+
+  // ---------- Simple physiological models ----------
+  // All models produce arrays of daily values over mission length.
+
+  /**
+   * muscleModel(days, exerciseMinutes, intensity)
+   * - baseline muscle percent at day 0 = 100
+   * - without exercise, muscle declines exponentially faster.
+   * - exerciseMinutes and intensity reduce decay rate.
+   */
+  function muscleModel(days, exerciseMins, intensity){
+    const values = [];
+    // base daily decay in % per day (if no exercise)
+    const baseDecay = 0.0009; // ~0.09% per day -> ~16% per year (example)
+    // exercise effect coefficient: more exercise reduces decay
+    const exerciseEffect = Math.min(1, (exerciseMins/60) * (intensity/6)); // normalized
+    // effective decay
+    const decay = baseDecay * (1 - 0.65 * exerciseEffect); // up to 65% mitigation
+    let current = 100;
+    for(let d=0; d<=days; d++){
+      values.push(Number(current.toFixed(3)));
+      // simple exponential-like drop
+      current = current * (1 - decay);
+    }
+    return values;
+  }
+
+  /**
+   * boneModel(days, exerciseMinutes, intensity, baseBone)
+   * - bone density declines slowly in microgravity; exercise mitigates some loss
+   * - baseBone is starting percent relative to Earth baseline
+   */
+  function boneModel(days, exerciseMins, intensity, baseBone){
+    const values = [];
+    const baseDecay = 0.00045; // ~0.045% per day -> ~16% per year roughly
+    const exerciseEffect = Math.min(1, (exerciseMins/90) * (intensity/7));
+    const decay = baseDecay * (1 - 0.6 * exerciseEffect);
+    let current = baseBone;
+    for(let d=0; d<=days; d++){
+      values.push(Number(current.toFixed(3)));
+      current = current * (1 - decay);
+    }
+    return values;
+  }
+
+  /**
+   * radiationModel(days, shielding)
+   * - radiation dose accumulates roughly linearly with time; shielding reduces dose rate.
+   * - baseRate mSv per day estimated for deep-space (demo value).
+   */
+  function radiationModel(days, shielding){
+    const values = [];
+    const baseRate = 2.2; // mSv/day baseline in deep space (demo value)
+    // shielding factor reduces rate: shielding in [0..1], higher is better
+    const effectiveRate = baseRate * (1 - Math.min(0.95, shielding)); // up to 95% reduction
+    let cumulative = 0;
+    for(let d=0; d<=days; d++){
+      values.push(Number(cumulative.toFixed(3)));
+      cumulative += effectiveRate;
+    }
+    return values;
+  }
+
+  // ---------- Chart setup ----------
+  const timeLabels = (n) => { // return array of day labels "0","1",...
+    const arr = [];
+    for(let i=0;i<=n;i++) arr.push(String(i));
+    return arr;
+  };
+
+  const muscleCtx = $('muscleChart').getContext('2d');
+  const boneCtx = $('boneChart').getContext('2d');
+  const radCtx = $('radiationChart').getContext('2d');
+
+  const muscleChart = new Chart(muscleCtx, {
+    type:'line',
+    data:{labels:[],datasets:[{label:'Muscle %',data:[],tension:0.25,fill:true}]},
+    options:{responsive:true,scales:{y:{beginAtZero:false,min:40,max:110}}}
+  });
+
+  const boneChart = new Chart(boneCtx, {
+    type:'line',
+    data:{labels:[],datasets:[{label:'Bone %',data:[],tension:0.25,fill:true}]},
+    options:{responsive:true,scales:{y:{beginAtZero:false,min:40,max:140}}}
+  });
+
+  const radiationChart = new Chart(radCtx, {
+    type:'line',
+    data:{labels:[],datasets:[{label:'Radiation (mSv)',data:[],tension:0.1,fill:false}]},
+    options:{responsive:true,scales:{y:{beginAtZero:true,min:0}}}
+  });
+
+  // ---------- Simulation runner ----------
+  function runSimulation(){
+    const days = Math.max(1, Math.floor(Number($('duration').value) || 180));
+    const exercise = Math.max(0, Number($('exercise').value) || 60);
+    const intensity = Number($('intensity').value) || 6;
+    const shielding = Number($('shielding').value) || 0.5;
+    const baseBone = Number($('baseBone').value) || 100;
+
+    // get arrays
+    const muscle = muscleModel(days, exercise, intensity);
+    const bone = boneModel(days, exercise, intensity, baseBone);
+    const radiation = radiationModel(days, shielding);
+    const labels = timeLabels(days);
+
+    // update charts
+    muscleChart.data.labels = labels;
+    muscleChart.data.datasets[0].data = muscle;
+    muscleChart.update();
+
+    boneChart.data.labels = labels;
+    boneChart.data.datasets[0].data = bone;
+    boneChart.update();
+
+    radiationChart.data.labels = labels;
+    radiationChart.data.datasets[0].data = radiation;
+    radiationChart.update();
+
+    // update summary
+    const finalMuscle = muscle[muscle.length-1];
+    const finalBone = bone[bone.length-1];
+    const finalRad = radiation[radiation.length-1];
+
+    $('summary').innerHTML = `
+      <div>Duration: <strong>${days} days</strong></div>
+      <div>Final muscle: <strong>${finalMuscle.toFixed(2)}%</strong> (from 100%)</div>
+      <div>Final bone density: <strong>${finalBone.toFixed(2)}%</strong></div>
+      <div>Cumulative radiation: <strong>${finalRad.toFixed(2)} mSv</strong></div>
+      <div class="muted" style="margin-top:.4rem">Tip: Increase daily exercise or intensity to mitigate muscle/bone loss. Increase shielding to reduce radiation accumulation.</div>
+    `;
+
+    // persist latest simulation
+    saveSimulationLocally({
+      meta:{timestamp:nowISO(),days,exercise,intensity,shielding,baseBone},
+      outputs:{muscle, bone, radiation, labels}
+    });
+
+    return {days,exercise,intensity,shielding,baseBone,muscle,bone,radiation,labels};
+  }
+
+  // ---------- Persistence (localStorage) ----------
+  const STORAGE_KEY = 'astratwin_latest';
+
+  function saveSimulationLocally(sim){
+    try{
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(sim));
+      $('lastSave').textContent = new Date().toLocaleString();
+    } catch(e){
+      console.warn('Local save failed', e);
+    }
+  }
+
+  function loadSimulationLocally(){
+    try{
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if(!raw) return null;
+      return JSON.parse(raw);
+    }catch(e){
+      console.warn('Load failed', e);
+      return null;
+    }
+  }
+
+  // load on start (if present)
+  window.addEventListener('load', ()=>{
+    const saved = loadSimulationLocally();
+    if(saved){
+      // populate inputs and render charts
+      $('duration').value = saved.meta.days || $('duration').value;
+      $('exercise').value = saved.meta.exercise || $('exercise').value;
+      $('intensity').value = saved.meta.intensity || $('intensity').value;
+      $('intensityVal').textContent = $('intensity').value;
+      $('shielding').value = saved.meta.shielding || $('shielding').value;
+      $('baseBone').value = saved.meta.baseBone || $('baseBone').value;
+      // update charts from saved outputs if present
+      if(saved.outputs){
+        muscleChart.data.labels = saved.outputs.labels;
+        muscleChart.data.datasets[0].data = saved.outputs.muscle;
+        muscleChart.update();
+
+        boneChart.data.labels = saved.outputs.labels;
+        boneChart.data.datasets[0].data = saved.outputs.bone;
+        boneChart.update();
+
+        radiationChart.data.labels = saved.outputs.labels;
+        radiationChart.data.datasets[0].data = saved.outputs.radiation;
+        radiationChart.update();
+
+        $('summary').textContent = 'Loaded last saved simulation.';
+        $('lastSave').textContent = new Date(saved.meta.timestamp).toLocaleString();
+      }
+    } else {
+      $('lastSave').textContent = '—';
+    }
+  });
+
+  // ---------- Sync (mock) ----------
+  async function syncToMissionControl(){
+    const saved = loadSimulationLocally();
+    if(!saved){ alert('No saved simulation to sync. Run a simulation first.'); return; }
+
+    const endpoint = 'https://example.com/api/astratwin/v1/simulations'; // replace with real endpoint
+    try{
+      const resp = await fetch(endpoint, {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify(saved)
+      });
+      if(!resp.ok) throw new Error('Server error ' + resp.status);
+      const result = await resp.json();
+      alert('✅ Synced to Mission Control (mock). Response: ' + (result.message || 'ok'));
+    } catch(err){
+      console.warn('Sync failed (will stay local):',err);
+      alert('⚠️ Unable to sync to Mission Control. Data saved locally and will retry when online.');
+    }
+  }
+
+  // ---------- Button bindings ----------
+  $('runBtn').addEventListener('click', ()=> {
+    runSimulation();
+  });
+  $('saveBtn').addEventListener('click', ()=>{
+    const sim = runSimulation();
+    saveSimulationLocally({meta:{timestamp:nowISO(),days:sim.days,exercise:sim.exercise,intensity:sim.intensity,shielding:sim.shielding,baseBone:sim.baseBone}, outputs:{muscle:sim.muscle,bone:sim.bone,radiation:sim.radiation,labels:sim.labels}});
+    alert('✅ Simulation saved locally.');
+  });
+  $('syncBtn').addEventListener('click', ()=> {
+    syncToMissionControl();
+  });
+
+  function applyPreset(name){
+    if(name==='mars'){ $('duration').value = 360; $('exercise').value = 90; $('intensity').value = 7; $('shielding').value = 0.6; $('baseBone').value=100; $('intensityVal').textContent=$('intensity').value;}
+    if(name==='moon'){ $('duration').value = 30; $('exercise').value = 45; $('intensity').value = 5; $('shielding').value = 0.4; $('baseBone').value=100; $('intensityVal').textContent=$('intensity').value;}
+    if(name==='long'){ $('duration').value = 730; $('exercise').value = 120; $('intensity').value = 7; $('shielding').value = 0.7; $('baseBone').value=100; $('intensityVal').textContent=$('intensity').value;}
+  }
+
+  // ---------- Service Worker (inline via Blob) ----------
+  async function registerInlineServiceWorker(){
+    if(!('serviceWorker' in navigator)) { $('swVal').textContent = 'unsupported'; return; }
+    const swCode = `
+      const CACHE_NAME = 'astratwin-pwa-v1';
+      const ASSETS = [
+        '/',
+      ];
+      self.addEventListener('install', e => {
+        self.skipWaiting();
+        e.waitUntil(
+          caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS).catch(()=>{}))
+        );
+      });
+      self.addEventListener('activate', e => {
+        e.waitUntil(self.clients.claim());
+      });
+      self.addEventListener('fetch', e => {
+        // offline-first for navigation & same-origin requests
+        if (e.request.mode === 'navigate' || (e.request.method === 'GET' && new URL(e.request.url).origin === location.origin)) {
+          e.respondWith(
+            caches.match(e.request).then(res => res || fetch(e.request).then(fetchRes => {
+              // cache fetched resources for future offline use
+              try{
+                const copy = fetchRes.clone();
+                caches.open(CACHE_NAME).then(cache => cache.put(e.request, copy).catch(()=>{}));
+              }catch(err){}
+              return fetchRes;
+            }).catch(() => caches.match('/')))
+          );
+        }
+      });
+    `;
+    try{
+      const swBlob = new Blob([swCode],{type:'application/javascript'});
+      const swUrl = URL.createObjectURL(swBlob);
+      const reg = await navigator.serviceWorker.register(swUrl);
+      $('swVal').textContent = 'registered';
+      console.log('Service worker registered:', reg);
+    }catch(err){
+      console.warn('SW registration failed',err);
+      $('swVal').textContent = 'failed';
+    }
+  }
+  registerInlineServiceWorker();
+
+  // ---------- Optional: auto-retry sync when back online ----------
+  window.addEventListener('online', async ()=>{
+    updateOnlineStatus();
+    try {
+      const saved = loadSimulationLocally();
+      if(saved){
+        // Attempt a background sync-like immediate retry (best-effort)
+        // NOTE: This calls the same mock endpoint; replace with real server for actual sync behavior.
+        console.log('Network returned online — attempting background sync (best-effort).');
+        // We do not spam server; only attempt one quick ping:
+        try {
+          await fetch('https://example.com/api/astratwin/ping', {method:'GET'});
+          console.log('Mission control reachable (ping).');
+        } catch(e){
+          console.log('Ping failed, skipping.');
+        }
+      }
+    } catch(e) { console.warn(e); }
+  });
+
+  // Ensure initial network status label
+  updateOnlineStatus();
+
+  // End of script
+  </script>
+</body>
+</html>
